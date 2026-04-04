@@ -4,7 +4,47 @@ pub const Process = struct {
     pid: i32,
     name: []const u8,
     cmdline: []const u8,
+
+    pub fn deinit(self: Process, allocator: std.mem.Allocator) void {
+        allocator.free(self.name);
+        allocator.free(self.cmdline);
+    }
 };
+
+pub fn getProcesses(allocator: std.mem.Allocator, io: std.Io) ![]const Process {
+    const dir = try std.Io.Dir.openDirAbsolute(io, "/proc", .{ .iterate = true });
+    defer dir.close(io);
+
+    var it = dir.iterate();
+    var list: std.ArrayList(Process) = .empty;
+
+    while (try it.next(io)) |entry| {
+        const pid = std.fmt.parseInt(i32, entry.name, 10) catch continue;
+        if (entry.kind == std.Io.File.Kind.directory) {
+            var pid_dir = try dir.openDir(io, entry.name, .{});
+            defer pid_dir.close(io);
+
+            const comm = try pid_dir.openFile(io, "comm", .{ .mode = .read_only });
+            defer comm.close(io);
+            var commBuffer: [4096]u8 = undefined;
+            var commReader = comm.readerStreaming(io, &commBuffer);
+            const commContent = try commReader.interface.allocRemaining(allocator, .unlimited);
+
+            const cmdline = try pid_dir.openFile(io, "cmdline", .{ .mode = .read_only });
+            defer cmdline.close(io);
+            var cmdlineBuffer: [4096]u8 = undefined;
+            var cmdlineReader = cmdline.readerStreaming(io, &cmdlineBuffer);
+            const cmdlineContent = try cmdlineReader.interface.allocRemaining(allocator, .unlimited);
+
+            try list.append(allocator, Process{
+                .pid = pid,
+                .name = commContent,
+                .cmdline = cmdlineContent,
+            });
+        }
+    }
+    return list.toOwnedSlice(allocator);
+}
 
 pub fn filterProcesses(allocator: std.mem.Allocator, processes: []const Process, keyword: []const u8) ![]const Process {
     var list: std.ArrayList(Process) = .empty;
@@ -14,6 +54,24 @@ pub fn filterProcesses(allocator: std.mem.Allocator, processes: []const Process,
         }
     }
     return list.toOwnedSlice(allocator);
+}
+
+test "プロセス一覧を取得できる" {
+    const allocator = std.testing.allocator;
+    const io = std.testing.io;
+    const result = try getProcesses(allocator, io);
+    defer {
+        for (result) |p| {
+            p.deinit(allocator);
+        }
+        allocator.free(result);
+    }
+
+    try std.testing.expect(@as(usize, 0) < result.len);
+    for (result) |p| {
+        try std.testing.expect(@as(usize, 0) < p.name.len);
+        try std.testing.expect(@as(i32, 0) < p.pid);
+    }
 }
 
 test "キーワードに一致するプロセスだけが返される" {
