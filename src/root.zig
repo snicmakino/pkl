@@ -21,25 +21,13 @@ pub fn getProcesses(allocator: std.mem.Allocator, io: std.Io) ![]const Process {
     while (try it.next(io)) |entry| {
         const pid = std.fmt.parseInt(i32, entry.name, 10) catch continue;
         if (entry.kind == std.Io.File.Kind.directory) {
-            var pid_dir = try dir.openDir(io, entry.name, .{});
+            var pid_dir = dir.openDir(io, entry.name, .{}) catch continue;
             defer pid_dir.close(io);
-
-            const comm = try pid_dir.openFile(io, "comm", .{ .mode = .read_only });
-            defer comm.close(io);
-            var commBuffer: [4096]u8 = undefined;
-            var commReader = comm.readerStreaming(io, &commBuffer);
-            const commContent = try commReader.interface.allocRemaining(allocator, .unlimited);
-
-            const cmdline = try pid_dir.openFile(io, "cmdline", .{ .mode = .read_only });
-            defer cmdline.close(io);
-            var cmdlineBuffer: [4096]u8 = undefined;
-            var cmdlineReader = cmdline.readerStreaming(io, &cmdlineBuffer);
-            const cmdlineContent = try cmdlineReader.interface.allocRemaining(allocator, .unlimited);
 
             try list.append(allocator, Process{
                 .pid = pid,
-                .name = commContent,
-                .cmdline = cmdlineContent,
+                .name = readFileContent(allocator, pid_dir, io, "comm", "\n") catch continue,
+                .cmdline = readFileContent(allocator, pid_dir, io, "cmdline", "") catch continue,
             });
         }
     }
@@ -54,6 +42,21 @@ pub fn filterProcesses(allocator: std.mem.Allocator, processes: []const Process,
         }
     }
     return list.toOwnedSlice(allocator);
+}
+
+fn readFileContent(allocator: std.mem.Allocator, dir: std.Io.Dir, io: std.Io, filename: []const u8, trim: []const u8) ![]u8 {
+    const f = try dir.openFile(io, filename, .{ .mode = .read_only });
+    defer f.close(io);
+    var buffer: [4096]u8 = undefined;
+    var r = f.readerStreaming(io, &buffer);
+
+    const result = try r.interface.allocRemaining(allocator, .unlimited);
+    if (trim.len > 0) {
+        const trimmed = try allocator.dupe(u8, std.mem.trimEnd(u8, result, trim));
+        allocator.free(result);
+        return trimmed;
+    }
+    return result;
 }
 
 test "プロセス一覧を取得できる" {
