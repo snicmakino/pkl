@@ -17,6 +17,12 @@ pub fn getProcesses(allocator: std.mem.Allocator, io: std.Io) ![]const Process {
 
     var it = dir.iterate();
     var list: std.ArrayList(Process) = .empty;
+    errdefer {
+        for (list.items) |p| {
+            p.deinit(allocator);
+        }
+        list.deinit(allocator);
+    }
 
     while (try it.next(io)) |entry| {
         const pid = std.fmt.parseInt(i32, entry.name, 10) catch continue;
@@ -24,11 +30,12 @@ pub fn getProcesses(allocator: std.mem.Allocator, io: std.Io) ![]const Process {
             var pid_dir = dir.openDir(io, entry.name, .{}) catch continue;
             defer pid_dir.close(io);
 
-            try list.append(allocator, Process{
-                .pid = pid,
-                .name = readFileContent(allocator, pid_dir, io, "comm", "\n") catch continue,
-                .cmdline = readFileContent(allocator, pid_dir, io, "cmdline", "") catch continue,
-            });
+            const name = readFileContent(allocator, pid_dir, io, "comm", "\n") catch continue;
+            const cmdline = readFileContent(allocator, pid_dir, io, "cmdline", "") catch {
+                allocator.free(name);
+                continue;
+            };
+            try list.append(allocator, Process{ .pid = pid, .name = name, .cmdline = cmdline });
         }
     }
     return list.toOwnedSlice(allocator);
