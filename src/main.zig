@@ -75,11 +75,26 @@ pub fn main(init: std.process.Init) !void {
                 }
             },
             '\n', '\r' => {
-                // Enter: 選択したプロセスを表示して終了
+                const selected = filtered[cursor];
                 // カーソルをリストの下に移動
                 try w.print("\x1b[{d}B", .{filtered.len - cursor});
                 try w.print("\r\x1b[K", .{});
-                try w.print("選択: PID={d} {s}\n", .{ filtered[cursor].pid, filtered[cursor].name });
+                try w.print("PID={d} {s} をkillしますか？ (y/n): ", .{ selected.pid, selected.name });
+                try w.flush();
+
+                // 確認入力を待つ
+                var confirm_buf: [1]u8 = undefined;
+                _ = try stdin_file.readStreaming(io, &.{&confirm_buf});
+                if (confirm_buf[0] == 'y') {
+                    pkl.killProcess(selected.pid) catch |err| {
+                        try w.print("\nkill失敗: {}\n", .{err});
+                        try w.flush();
+                        return;
+                    };
+                    try w.print("\nPID={d} をkillしました\n", .{selected.pid});
+                } else {
+                    try w.print("\nキャンセルしました\n", .{});
+                }
                 try w.flush();
                 return;
             },

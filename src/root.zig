@@ -34,6 +34,10 @@ pub fn getProcesses(allocator: std.mem.Allocator, io: std.Io) ![]const Process {
     return list.toOwnedSlice(allocator);
 }
 
+pub fn killProcess(pid: i32) !void {
+    try std.posix.kill(pid, std.posix.SIG.TERM);
+}
+
 pub fn filterProcesses(allocator: std.mem.Allocator, processes: []const Process, keyword: []const u8) ![]const Process {
     var list: std.ArrayList(Process) = .empty;
     for (processes) |p| {
@@ -81,6 +85,10 @@ test "プロセス一覧を取得できる" {
         try std.testing.expect(@as(usize, 0) < p.name.len);
         try std.testing.expect(@as(i32, 0) < p.pid);
     }
+}
+
+test "存在しないPIDをkillするとProcessNotFoundエラーが返される" {
+    try std.testing.expectError(error.ProcessNotFound, killProcess(99999999));
 }
 
 test "キーワードに一致するプロセスだけが返される" {
