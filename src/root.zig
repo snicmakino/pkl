@@ -51,6 +51,12 @@ fn readFileContent(allocator: std.mem.Allocator, dir: std.Io.Dir, io: std.Io, fi
     var r = f.readerStreaming(io, &buffer);
 
     const result = try r.interface.allocRemaining(allocator, .unlimited);
+
+    // ヌル文字をスペースに置換（cmdlineの引数区切り対応）
+    for (result) |*c| {
+        if (c.* == 0) c.* = ' ';
+    }
+
     if (trim.len > 0) {
         const trimmed = try allocator.dupe(u8, std.mem.trimEnd(u8, result, trim));
         allocator.free(result);
